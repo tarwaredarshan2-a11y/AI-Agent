@@ -1,6 +1,6 @@
-# ⚡ AutoMate: Multimodal Personal Executive AI Agent
+# AutoMate: Personal Assistant Prototype
 
-AutoMate is an autonomous, multimodal personal executive agent built with **Python 3.14**, **OpenAI GPT-4o-mini**, **SQLite persistent memory**, and full multi-turn **function calling / tool routing**. It operates seamlessly across both a **Streamlit Web Dashboard** and an asynchronous **Telegram Bot**, providing executive-grade automation for web intelligence, audio extraction, video transcript summarization, and calendar scheduling.
+AutoMate is a student-built Python prototype that connects an OpenAI-powered chat loop to a Streamlit dashboard, a Telegram bot, and a small set of external tools. It can search the web, retrieve YouTube captions, download audio from YouTube URLs, and record or schedule calendar events. It is intended for local experimentation, not unattended or public deployment.
 
 ---
 
@@ -11,18 +11,17 @@ AutoMate is an autonomous, multimodal personal executive agent built with **Pyth
 4. [Project Structure](#-project-structure)
 5. [Prerequisites & Environment Setup](#-prerequisites--environment-setup)
 6. [How to Run the Interfaces](#-how-to-run-the-interfaces)
-7. [Comprehensive Feature Testing Guide](#-comprehensive-feature-testing-guide)
+7. [Example Requests](#example-requests)
 8. [Database Schema](#-database-schema)
 
 ---
 
 ## 🌟 Key Features
 
-* 🌐 **Real-Time Live Web Search & News Synthesis**: Powered by DuckDuckGo with automated query normalization and multi-source news aggregation for up-to-the-minute facts and citations.
-* 🎧 **High-Fidelity YouTube MP3 Audio Extraction**: Downloads YouTube audio using `yt-dlp` and transcodes it into pure 192kbps `.mp3` files via bundled static `ffmpeg`. Automatically delivered as a playable audio track in Telegram mobile and Streamlit.
-* 📝 **YouTube Closed-Caption Transcript Extraction**: Extracts full closed-caption transcripts from YouTube videos using `youtube-transcript-api` and synthesizes executive takeaways.
-* 📅 **Google Calendar OAuth2 Scheduling**: Direct integration with Google Calendar API v3 using OAuth2 tokens and intelligent natural-language-to-ISO-8601 timestamp parsing.
-* 🧠 **Persistent SQLite Long-Term Memory**: Relational memory stored in `agent_memory.db` with B-Tree indexes. Retains chat turns, tracks downloaded media assets, and logs scheduled appointments across session restarts.
+* **Web search:** Returns a small set of DuckDuckGo text or news results for the model to summarize. Search availability and result quality depend on the upstream service.
+* **YouTube tools:** Retrieves available captions or downloads audio with `yt-dlp`; output format depends on whether FFmpeg is available.
+* **Calendar:** Uses Google Calendar OAuth when credentials are configured. Without OAuth credentials, it records a local-only event and clearly reports that no calendar event was created.
+* **SQLite history:** Stores chat turns, media paths, and calendar-event records locally. Telegram history is keyed by Telegram user ID; the web interface is a single local-user instance.
 
 ---
 
@@ -87,14 +86,14 @@ flowchart TD
 
 | Component | Library / SDK | Target Model / API | Function / Bridge Description |
 | :--- | :--- | :--- | :--- |
-| **Agent Brain** | `openai` (v3.x) | `gpt-4o-mini-2024-07-18` | Central reasoning core. Executes multi-turn tool calling, context synthesis, and decision routing. |
+| **Agent Brain** | `openai` | `gpt-4o-mini-2024-07-18` by default | Runs the chat-completion and tool-calling loop. |
 | **Telegram Interface** | `python-telegram-bot` (v22.x) | Telegram Bot API | Asynchronous long-polling listener. Receives text commands and pushes native audio player files. |
 | **Web Interface** | `streamlit` (v1.6x) | Browser HTML5 UI | Responsive executive dashboard with conversation streams, live audio players, and sidebar task feeds. |
 | **Web Search** | `duckduckgo-search` / `ddgs` | DuckDuckGo Text & News API | Real-time live web browsing without API keys. Provides search snippets and source citations. |
-| **Audio Transcoder** | `yt-dlp` + `imageio-ffmpeg` | YouTube Media Streams | `android_vr` bypass extractor that streams and converts YouTube audio into 192kbps `.mp3` files. |
+| **Audio Download** | `yt-dlp` + optional `imageio-ffmpeg` | YouTube | Downloads audio for a validated YouTube video ID or URL; output conversion depends on FFmpeg availability. |
 | **Transcript Engine**| `youtube-transcript-api` | YouTube Timed Text API | Extracts closed captions and timestamps from YouTube videos for executive briefings. |
 | **Calendar Engine** | `google-api-python-client` | Google Calendar API v3 | OAuth2 (`InstalledAppFlow`) integration that books meetings and returns direct event links. |
-| **Data Memory** | `sqlite3` | `agent_memory.db` | Indexed relational storage for multi-turn conversational recall, media logs, and calendar event history. |
+| **Data Memory** | `sqlite3` | Local SQLite file | Indexed storage for chat history, media metadata, and calendar-event records. |
 
 ---
 
@@ -102,15 +101,16 @@ flowchart TD
 
 ```text
 AI-Agent/
-├── .env                        # API keys and bot tokens
+├── .env.example                # Placeholder environment variables
+├── .env                        # Local secrets; do not commit
 ├── .gitattributes              # Git repository settings
-├── agent_memory.db             # Persistent SQLite database (auto-generated)
-├── credentials.json            # Google Calendar OAuth2 Client Secrets
-├── token.json                  # Google Calendar Cached User Tokens (auto-generated)
+├── agent_memory.db             # Local SQLite database; do not commit
+├── credentials.json            # Optional, local Google OAuth client file
+├── token.json                  # Local Google OAuth token; do not commit
 ├── pyproject.toml              # Dependencies and uv package metadata
 ├── README.md                   # Project documentation
 │
-├── downloads/                  # Local media storage
+├── downloads/                  # Local media storage; do not commit downloads
 │   └── audio/                  # Extracted MP3 audio files
 │
 └── src/
@@ -129,45 +129,39 @@ AI-Agent/
         └── web_app.py          # Streamlit dashboard interface
 ```
 
+The repository currently includes tracked local database and media artifacts. This change leaves those files untouched; do not add credentials, private database contents, or generated downloads to new commits.
+
 ---
 
 ## ⚙️ Prerequisites & Environment Setup
 
-### 1. Clone & Navigate to Repository
+### 1. Clone & Navigate to the repository
 ```powershell
-cd "c:\Users\DARSHAN TARWARE\OneDrive\Pictures\Documents\GitHub\AI-Agent"
+cd AI-Agent
 ```
 
-### 2. Configure Environment Variables (`.env`)
-Create or edit the `.env` file in the root directory:
+### 2. Configure environment variables
+Copy `.env.example` to `.env` and add the credentials you need. Never commit `.env`:
 ```env
-# Telegram Bot Token (obtained from @BotFather)
-TELEGRAM_BOT_TOKEN="8683344387:AAGAgA8TGKmWvkhOFQHFRxCDZ1NCWpbKs_M"
-
-# OpenAI API Key
-OPEN_AI_API="sk-proj-your_openai_api_key_here"
-
-# (Optional) Model override (defaults to gpt-4o-mini-2024-07-18)
-OPENAI_MODEL="gpt-4o-mini-2024-07-18"
+OPENAI_API_KEY=
+TELEGRAM_BOT_TOKEN=
+OPENAI_MODEL=gpt-4o-mini-2024-07-18
 ```
+
+`OPENAI_API_KEY` is required for the agent brain. `TELEGRAM_BOT_TOKEN` is required only for the Telegram interface.
 
 ### 3. Google Calendar OAuth (`credentials.json`)
 To enable live Google Calendar sync:
 1. Go to [Google Cloud Console](https://console.cloud.google.com/).
 2. Enable the **Google Calendar API**.
 3. Create an **OAuth 2.0 Client ID (Desktop Application)** and download it as `credentials.json` in the root folder.
-*(If omitted, calendar events will still be recorded locally in `agent_memory.db`).*
+If OAuth files are omitted, a calendar request is recorded locally and is not sent to Google Calendar.
 
-### 4. Activate the Virtual Environment
-Using `uv`:
+### 4. Install the project
+The project requires Python 3.14 or newer and uses the committed `uv.lock`:
 ```powershell
-# Windows PowerShell
-.\.venv\Scripts\Activate.ps1
-
-# Linux / macOS
-source .venv/bin/activate
+uv sync --locked
 ```
-*(Or use `uv run <command>` without activating manually).*
 
 ---
 
@@ -189,33 +183,32 @@ uv run python src/interfaces/telegram_bot.py
 
 ---
 
-## 🧪 Comprehensive Feature Testing Guide
+## Example Requests
 
-Test all 5 core agent capabilities with these copy-paste prompts:
+Use these prompts to try the supported workflows:
 
 ### 1. Live Web Search & News Briefing
 > **Prompt:**
 > ```text
 > Search the web for the latest advancements in quantum computing in 2026.
 > ```
-* **Verification:** AutoMate executes `search_web`, fetches live DuckDuckGo text/news feeds, and replies with structured bullet points and clickable source citations.
+* The assistant may call `search_web` and summarize the results; results are not independently verified.
 
 ---
 
 ### 2. Pure MP3 YouTube Audio Download & Media Routing
 > **Prompt:**
 > ```text
-> Download the audio from https://youtu.be/Eo-KmOd3i7s
+> Download audio from a YouTube video you are authorized to download.
 > ```
-* **Verification on Telegram:** AutoMate uploads the converted **192kbps `.mp3`** file directly to the chat with a native mobile player (supporting background audio playback and play/pause controls).
-* **Verification on Streamlit:** The audio widget and a **⬇️ Download button** render immediately in the chat stream and under **"🎧 Downloaded Media"** in the sidebar.
+* The tool downloads audio with `yt-dlp`; conversion and playback behavior depend on available formats and FFmpeg.
 
 ---
 
 ### 3. Closed-Caption YouTube Video Summarization
 > **Prompt:**
 > ```text
-> Get the transcript of https://www.youtube.com/watch?v=dQw4w9WgXcQ and give me a 3-bullet summary of the theme.
+> Get the transcript of a YouTube video with available captions and summarize the main points.
 > ```
 * **Verification:** AutoMate calls `get_youtube_transcript` to extract closed captions and returns an executive breakdown.
 
@@ -226,7 +219,7 @@ Test all 5 core agent capabilities with these copy-paste prompts:
 > ```text
 > Schedule an executive sync titled "AutoMate Architecture Review" on 2026-08-25 from 2:00 PM to 3:00 PM.
 > ```
-* **Verification:** AutoMate converts the natural language date into ISO-8601 (`2026-08-25T14:00:00`), books the meeting to your Google Calendar, returns a clickable event link, and logs the appointment to the database.
+* With valid Google OAuth credentials, the tool attempts to create a Calendar event. Without them, it stores a local-only record and does not create an external event.
 
 ---
 

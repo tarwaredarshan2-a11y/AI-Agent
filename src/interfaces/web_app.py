@@ -5,6 +5,7 @@ Provides an interactive interface with persistent conversational memory,
 live media playback and downloads, and scheduled Google Calendar event logs.
 """
 
+import html
 import os
 import sys
 
@@ -91,7 +92,7 @@ with st.sidebar:
     st.markdown("---")
 
     st.subheader("🎧 Downloaded Media")
-    media_list = get_media_files(limit=10)
+    media_list = get_media_files(user_id=USER_ID, limit=10)
 
     if media_list:
         for item in media_list:
@@ -99,7 +100,10 @@ with st.sidebar:
             f_name = os.path.basename(f_path) if f_path else "Audio Asset"
             
             with st.container():
-                st.markdown(f'<div class="media-name">🎵 {f_name}</div>', unsafe_allow_html=True)
+                st.markdown(
+                    f'<div class="media-name">🎵 {html.escape(f_name)}</div>',
+                    unsafe_allow_html=True,
+                )
                 if f_path and os.path.exists(f_path):
                     st.audio(f_path)
                     try:
@@ -115,21 +119,21 @@ with st.sidebar:
                     except Exception as exc:
                         st.caption(f"Audio ready on disk: {f_path}")
                 else:
-                    st.caption(f"Asset recorded: `{f_path}`")
+                    st.text(f"Asset recorded: {f_path}")
                 st.markdown("<hr style='margin: 8px 0;'>", unsafe_allow_html=True)
     else:
         st.info("No media files downloaded yet. Ask AutoMate to download a YouTube video!")
 
     st.markdown("---")
     st.subheader("📅 Scheduled Events")
-    events = get_events_logged(limit=5)
+    events = get_events_logged(user_id=USER_ID, limit=5)
     if events:
         for ev in events:
             st.markdown(
                 f"""
                 <div class="event-card">
-                    <div class="event-title">📌 {ev.get('summary', 'Meeting')}</div>
-                    <div class="event-time">🕒 {ev.get('start_time', '')}</div>
+                    <div class="event-title">📌 {html.escape(str(ev.get('summary', 'Meeting')))}</div>
+                    <div class="event-time">🕒 {html.escape(str(ev.get('start_time', '')))}</div>
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -144,7 +148,7 @@ with st.sidebar:
 # ----------------- MAIN VIEW -----------------
 st.markdown('<div class="main-title">AutoMate Executive Assistant</div>', unsafe_allow_html=True)
 st.markdown(
-    '<div class="sub-title">Multimodal executive intelligence powered by Google GenAI, live Web Search, YouTube tools, and Google Calendar.</div>',
+    '<div class="sub-title">A personal assistant prototype powered by OpenAI, web search, YouTube tools, and optional Google Calendar integration.</div>',
     unsafe_allow_html=True,
 )
 

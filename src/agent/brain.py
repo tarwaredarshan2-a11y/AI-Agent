@@ -211,7 +211,7 @@ def process_user_intent(
     messages.append({"role": "user", "content": user_input})
 
     # Snapshot existing media files
-    initial_media = get_media_files(user_id="default_user", limit=1)
+    initial_media = get_media_files(user_id=user_id, limit=1)
     initial_media_id = initial_media[0]["id"] if initial_media else 0
 
     downloaded_file_path: Optional[str] = None
@@ -239,7 +239,7 @@ def process_user_intent(
                 final_text = message.content or "Task execution complete."
 
                 # Verify if media was created
-                latest_media = get_media_files(user_id="default_user", limit=1)
+                latest_media = get_media_files(user_id=user_id, limit=1)
                 if latest_media and latest_media[0]["id"] > initial_media_id:
                     candidate_path = latest_media[0].get("file_path")
                     if candidate_path and os.path.exists(candidate_path):
@@ -261,12 +261,15 @@ def process_user_intent(
                 except Exception:
                     fn_args = {}
 
-                logger.info(f"OpenAI invoked tool '{fn_name}' with args: {fn_args}")
+                logger.info("OpenAI invoked tool %r", fn_name)
 
                 if fn_name in TOOL_MAPPING:
                     try:
                         tool_fn = TOOL_MAPPING[fn_name]
-                        result = tool_fn(**fn_args)
+                        tool_kwargs = dict(fn_args)
+                        if fn_name in {"download_youtube_audio", "schedule_calendar_event"}:
+                            tool_kwargs["user_id"] = user_id
+                        result = tool_fn(**tool_kwargs)
                     except Exception as exc:
                         result = json.dumps({"status": "error", "message": f"Tool execution failed: {str(exc)}"})
                 else:
