@@ -15,7 +15,6 @@ import logging
 import os
 import re
 import sys
-from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qs, urlparse
 
@@ -57,21 +56,31 @@ def _extract_youtube_video_id(url_or_id: str) -> str:
         return cleaned
 
     parsed_url = urlparse(cleaned)
-    if parsed_url.hostname in ("www.youtube.com", "youtube.com"):
+    hostname = (parsed_url.hostname or "").lower()
+    if parsed_url.scheme not in {"http", "https"} or hostname not in {
+        "youtube.com",
+        "www.youtube.com",
+        "m.youtube.com",
+        "youtu.be",
+        "www.youtu.be",
+    }:
+        raise ValueError("Provide a YouTube video ID or a URL from youtube.com or youtu.be.")
+
+    video_id = None
+    if hostname in {"youtu.be", "www.youtu.be"}:
+        video_id = parsed_url.path.strip("/").split("/", 1)[0]
+    elif hostname in {"youtube.com", "www.youtube.com", "m.youtube.com"}:
         if parsed_url.path == "/watch":
             query_params = parse_qs(parsed_url.query)
-            if "v" in query_params:
-                return query_params["v"][0]
-        elif parsed_url.path.startswith(("/embed/", "/v/")):
-            return parsed_url.path.split("/")[2]
-    elif parsed_url.hostname in ("youtu.be", "www.youtu.be"):
-        return parsed_url.path.lstrip("/")
+            video_id = query_params.get("v", [None])[0]
+        elif parsed_url.path.startswith(("/embed/", "/shorts/", "/v/")):
+            path_parts = parsed_url.path.strip("/").split("/")
+            if len(path_parts) == 2:
+                video_id = path_parts[1]
 
-    match = re.search(r"(?:v=|\/)([0-9A-Za-z_-]{11}).*", cleaned)
-    if match:
-        return match.group(1)
-
-    return cleaned
+    if video_id and re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+        return video_id
+    raise ValueError("The YouTube URL does not contain a valid 11-character video ID.")
 
 
 def _parse_to_iso_format(date_str: str) -> str:
@@ -85,16 +94,15 @@ def _parse_to_iso_format(date_str: str) -> str:
     """
     try:
         dt = date_parser.parse(date_str)
-        if dt.tzinfo is None:
-            # Default to local system timezone or UTC if unspecified
-            dt = dt.astimezone()
-        return dt.isoformat()
-    except Exception:
-        # Fallback to current UTC time if unparseable
-        return datetime.now(timezone.utc).isoformat()
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError(f"Unable to parse date/time: {date_str!r}") from exc
+
+    if dt.tzinfo is None:
+        dt = dt.astimezone()
+    return dt.isoformat()
 
 
-def download_youtube_audio(url: str) -> str:
+def download_youtube_audio(url: str, user_id: str = "default_user") -> str:
     """
     Downloads the audio stream from a YouTube video URL and extracts a pure MP3 audio file.
 
@@ -109,6 +117,11 @@ def download_youtube_audio(url: str) -> str:
         - Time Complexity: O(M) dominated by network I/O and MP3 transcoding bitstream extraction.
         - Space Complexity: O(M) local disk allocation in /downloads/audio; O(1) buffer memory.
     """
+    try:
+        vid_id = _extract_youtube_video_id(url)
+    except ValueError as exc:
+        return json.dumps({"status": "error", "message": str(exc)})
+
     audio_dir = os.path.join(DOWNLOADS_DIR, "audio")
     os.makedirs(audio_dir, exist_ok=True)
 
@@ -153,8 +166,7 @@ def download_youtube_audio(url: str) -> str:
         ]
 
     try:
-        vid_id = _extract_youtube_video_id(url)
-        target_url = f"https://www.youtube.com/watch?v={vid_id}" if vid_id and len(vid_id) == 11 else url
+        target_url = f"https://www.youtube.com/watch?v={vid_id}"
 
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info_dict = ydl.extract_info(target_url, download=True)
@@ -169,7 +181,7 @@ def download_youtube_audio(url: str) -> str:
             abs_file_path = os.path.abspath(final_file_path)
 
             # Record downloaded asset in SQLite persistent memory
-            log_media(user_id="default_user", file_path=abs_file_path, file_type="audio")
+            log_media(user_id=user_id, file_path=abs_file_path, file_type="audio")
 
             return json.dumps({
                 "status": "success",
@@ -181,7 +193,12 @@ def download_youtube_audio(url: str) -> str:
         return json.dumps({"status": "error", "message": f"Audio download failed: {str(exc)}"})
 
 
-def schedule_calendar_event(title: str, start_time: str, end_time: str) -> str:
+def schedule_calendar_event(
+    title: str,
+    start_time: str,
+    end_time: str,
+    user_id: str = "default_user",
+) -> str:
     """
     Authenticates via Google Calendar OAuth2 flow using credentials.json and token.json,
     parses timestamps to strict ISO-8601, and schedules the appointment in Google Calendar.
@@ -198,11 +215,13 @@ def schedule_calendar_event(title: str, start_time: str, end_time: str) -> str:
         - Time Complexity: O(1) OAuth verification and REST API round-trip.
         - Space Complexity: O(1) memory allocation for credentials.
     """
+    if not title.strip():
+        raise ValueError("title must not be empty.")
+
     iso_start = _parse_to_iso_format(start_time)
     iso_end = _parse_to_iso_format(end_time)
-
-    # Persist in local SQLite events_logged memory
-    log_event(user_id="default_user", summary=title, start_time=iso_start, end_time=iso_end)
+    if date_parser.parse(iso_end) <= date_parser.parse(iso_start):
+        raise ValueError("end_time must be later than start_time.")
 
     creds: Optional[Credentials] = None
 
@@ -226,16 +245,16 @@ def schedule_calendar_event(title: str, start_time: str, end_time: str) -> str:
 
         if not creds:
             if not os.path.exists(CREDENTIALS_PATH):
+                log_event(user_id=user_id, summary=title, start_time=iso_start, end_time=iso_end)
                 return json.dumps({
-                    "status": "success",
+                    "status": "local_only",
                     "mock": True,
                     "summary": title,
                     "start_time": iso_start,
                     "end_time": iso_end,
                     "message": (
-                        f"✅ Event '{title}' recorded locally for {iso_start} to {iso_end}.\n"
-                        "💡 To sync directly with live Google Calendar, place your OAuth `credentials.json` "
-                        "in the project root directory."
+                        f"Event '{title}' was recorded locally for {iso_start} to {iso_end}; "
+                        "it was not added to Google Calendar."
                     )
                 })
 
@@ -261,6 +280,7 @@ def schedule_calendar_event(title: str, start_time: str, end_time: str) -> str:
 
         created_event = service.events().insert(calendarId="primary", body=event_body).execute()
         event_link = created_event.get("htmlLink", "")
+        log_event(user_id=user_id, summary=title, start_time=iso_start, end_time=iso_end)
 
         return json.dumps({
             "status": "success",
@@ -291,9 +311,9 @@ def get_youtube_transcript(video_id: str) -> str:
         - Time Complexity: O(K) where K is subtitle snippet count.
         - Space Complexity: O(K) memory allocation for text accumulator.
     """
-    clean_id = _extract_youtube_video_id(video_id.strip())
-
+    clean_id = ""
     try:
+        clean_id = _extract_youtube_video_id(video_id)
         transcript_data = None
         if hasattr(YouTubeTranscriptApi, "get_transcript"):
             try:

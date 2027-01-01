@@ -1,4 +1,13 @@
 .env
-__pycache__
+.env.*
+!.env.example
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.venv/
+**/.venv/
 credentials.json
 token.json
+agent_memory.db
+data/*.db
+downloads/audio/
